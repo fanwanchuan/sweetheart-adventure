@@ -470,36 +470,67 @@
     click:function(){ tone(740,0.07,'triangle',0.055); }
   };
 
-  // ---------- background music (original tunes, one mood per level) ----------
-  // 64 eighth-note steps per loop: melody + bouncy bass + soft arp/hat/kick,
-  // scheduled with a lookahead timer so the beat never stutters.
-  var PHRASE_A = [72,0,76,79,81,0,79,76, 74,0,76,79,76,0,0,0];
-  var PHRASE_B = [69,0,72,76,77,0,76,74, 72,0,74,71,72,0,0,0];
-  var PHRASE_C = [79,0,81,84,81,0,79,76, 77,79,76,74,72,0,0,0];
-  var NIGHT_A  = [69,0,72,76,74,0,72,71, 69,0,0,0,64,0,67,0];
-  var NIGHT_B  = [65,0,69,72,71,0,69,67, 64,0,67,71,69,0,0,0];
+  // ---------- background music: cheerful 8-bit platformer chiptune ----------
+  // Original tunes in the classic console style: a bright pulse-wave lead
+  // (with a quiet echo), a bouncy triangle-wave bass on every eighth note,
+  // fast 16th-note chord arpeggios, and kick/snare/hat drums. 64 eighth-
+  // note steps (8 bars) per loop; `chords` marks each bar major/minor so
+  // the arpeggio follows the harmony. Level 3 keeps the night mood but at
+  // the same driving chiptune pace.
+  var MELODY_MAIN = [
+    72,76,79,76,81,79,76,0,   // C
+    74,79,74,71,74,76,74,0,   // G
+    72,76,81,76,79,76,74,72,  // Am
+    77,76,74,72,74,76,77,0,   // F
+    79,84,81,79,76,79,81,0,   // C
+    83,79,81,79,74,79,71,0,   // G
+    77,81,84,81,79,77,76,74,  // F
+    76,74,71,74,79,0,76,0     // G -> back to the top
+  ];
+  var MELODY_NIGHT = [
+    69,72,76,72,81,79,76,74,  // Am
+    68,71,76,71,74,71,68,0,   // E
+    72,77,81,77,76,74,72,69,  // F
+    71,68,64,68,76,74,71,68,  // E
+    76,81,84,81,79,76,74,72,  // Am
+    76,71,68,71,74,76,80,0,   // E
+    77,81,84,81,79,77,76,74,  // F
+    76,74,71,68,69,0,76,0     // E -> Am
+  ];
   function transpose(notes,semi){ return notes.map(function(n){ return n ? n+semi : 0; }); }
   var MUSIC = {
-    menu:{ tempo:112, wave:'triangle', level:0.72, arp:[0,4,7,12],
-           melody:PHRASE_A.concat(PHRASE_B,PHRASE_A,PHRASE_C),
-           roots:[48,43,45,41,48,43,41,48] },
-    1:{ tempo:138, wave:'triangle', level:1, arp:[0,4,7,12],
-        melody:PHRASE_A.concat(PHRASE_B,PHRASE_A,PHRASE_C),
-        roots:[48,43,45,41,48,43,41,48] },
-    2:{ tempo:126, wave:'triangle', level:0.95, arp:[0,4,7,12],
-        melody:transpose(PHRASE_B.concat(PHRASE_A,PHRASE_C,PHRASE_A),5),
-        roots:[53,48,50,46,53,48,46,53] },
-    3:{ tempo:112, wave:'triangle', level:0.9, arp:[0,3,7,12],
-        melody:NIGHT_A.concat(NIGHT_B,NIGHT_A,NIGHT_B),
-        roots:[45,40,41,40,45,40,41,40] }
+    menu:{ tempo:146, wave:'pulse', level:0.8,
+           melody:MELODY_MAIN,
+           roots:[48,43,45,41,48,43,41,43],
+           chords:['M','M','m','M','M','M','M','M'] },
+    1:{ tempo:160, wave:'pulse', level:1,
+        melody:MELODY_MAIN,
+        roots:[48,43,45,41,48,43,41,43],
+        chords:['M','M','m','M','M','M','M','M'] },
+    2:{ tempo:154, wave:'pulse', level:0.98,
+        melody:transpose(MELODY_MAIN,5),
+        roots:[53,48,50,46,53,48,46,48],
+        chords:['M','M','m','M','M','M','M','M'] },
+    3:{ tempo:152, wave:'pulse', level:0.95,
+        melody:MELODY_NIGHT,
+        roots:[45,40,41,40,45,40,41,40],
+        chords:['m','M','M','M','m','M','M','M'] }
   };
+  var BASS_PATTERN = [0,0,12,0,7,7,12,7];
+  function chordTones(track,bar){
+    var third = track.chords[bar] === 'm' ? 3 : 4;
+    return [0,third,7,12];
+  }
   var music = { playing:false, timer:null, step:0, nextTime:0, track:null, key:null };
-  function noteAt(midi,t,dur,type,vol){
+  function noteAt(midi,t,dur,type,vol,sustain){
     if (!midi || !audioCtx) return;
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = type; o.frequency.value = 440*Math.pow(2,(midi-69)/12);
+    // WebAudio has no pulse wave; square is its closest chiptune voice.
+    o.type = type === 'pulse' ? 'square' : type;
+    o.frequency.value = 440*Math.pow(2,(midi-69)/12);
     g.gain.setValueAtTime(0.0001,t);
-    g.gain.exponentialRampToValueAtTime(vol,t+0.015);
+    g.gain.exponentialRampToValueAtTime(vol,t+0.008);
+    if (sustain) g.gain.linearRampToValueAtTime(vol*0.55,t+dur*0.7);
     g.gain.exponentialRampToValueAtTime(0.001,t+dur);
     o.connect(g); g.connect(musicGain || audioCtx.destination);
     o.start(t); o.stop(t+dur+0.05);
@@ -524,16 +555,34 @@
     s.connect(f); f.connect(g); g.connect(musicGain || audioCtx.destination);
     s.start(t, Math.random()*0.3); s.stop(t+0.06);
   }
+  function snareAt(t,vol){
+    if (!noiseBuf) return;
+    var s = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+    s.buffer = noiseBuf;
+    f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.11);
+    s.connect(f); f.connect(g); g.connect(musicGain || audioCtx.destination);
+    s.start(t, Math.random()*0.3); s.stop(t+0.13);
+  }
   function playMusicStep(track,step,t,stepDur){
-    var root = track.roots[((step/8)|0) % track.roots.length];
-    noteAt(track.melody[step], t, stepDur*1.7, track.wave, 0.08*track.level);
-    if (step % 2 === 0) {
-      noteAt(root + [0,7,12,7][(step%8)/2], t, stepDur*1.9, 'triangle', 0.09*track.level);
-      if (step % 4 === 0) kickAt(t, 0.13*track.level);
-    } else {
-      noteAt(root+24+track.arp[step%4], t, stepDur*0.9, 'sine', 0.02*track.level);
-      hatAt(t, 0.014*track.level);
-    }
+    var bar = ((step/8)|0) % track.roots.length;
+    var root = track.roots[bar];
+    var tones = chordTones(track,bar);
+    // Pulse lead, plus a quiet echo three eighths later (classic chiptune).
+    noteAt(track.melody[step], t, stepDur*1.85, track.wave, 0.052*track.level, true);
+    noteAt(track.melody[step], t+stepDur*3, stepDur*1.4, track.wave, 0.016*track.level);
+    // Triangle bass bouncing on every eighth note.
+    noteAt(root + BASS_PATTERN[step%8], t, stepDur*0.95, 'triangle', 0.085*track.level);
+    // 16th-note chord arpeggio cycling through the bar's chord tones.
+    for (var sub=0; sub<2; sub++)
+      noteAt(root+24+tones[(step*2+sub)%4], t+sub*stepDur/2, stepDur*0.45,
+             track.wave, 0.014*track.level);
+    // Drums: kick on 1 & 3, snare on 2 & 4, hats on the offbeats.
+    if (step % 4 === 0) kickAt(t, 0.12*track.level);
+    if (step % 4 === 2) snareAt(t, 0.05*track.level);
+    if (step % 2 === 1) hatAt(t, 0.013*track.level);
+    hatAt(t+stepDur/2, 0.007*track.level);
   }
   function scheduleMusic(){
     if (!music.playing || !audioCtx || !music.track) return;
@@ -592,20 +641,22 @@
   function waveValue(type,phase){
     var f = phase - Math.floor(phase);
     if (type === 'square') return f < 0.5 ? 0.72 : -0.72;
+    // 25% duty-cycle pulse: the hollow, bright lead voice of 8-bit games.
+    if (type === 'pulse') return f < 0.25 ? 0.9 : -0.3;
     if (type === 'sawtooth') return 2*f - 1;
     if (type === 'triangle') return Math.asin(Math.sin(phase*6.2831853))*0.63662;
     return Math.sin(phase*6.2831853);
   }
-  function addTone(buf,startSec,dur,freq,freqEnd,type,vol,wrap){
+  function addTone(buf,startSec,dur,freq,freqEnd,type,vol,wrap,decay){
     var total = Math.floor(dur*AUDIO_SR), phase = 0;
     var startIdx = Math.floor(startSec*AUDIO_SR);
     for (var i=0;i<total;i++){
       var t = i/AUDIO_SR;
       var fNow = freqEnd ? freq*Math.pow(freqEnd/freq, t/dur) : freq;
       phase += fNow/AUDIO_SR;
-      var attack = Math.min(1, t/0.008);
+      var attack = Math.min(1, t/0.005);
       var fadeOut = Math.min(1, (dur-t)/0.012);
-      var env = attack*fadeOut*Math.exp(-2.1*t/dur);
+      var env = attack*fadeOut*Math.exp(-(decay||2.1)*t/dur);
       var idx = startIdx + i;
       if (wrap) idx = ((idx % buf.length) + buf.length) % buf.length;
       else if (idx >= buf.length) break;
@@ -655,21 +706,38 @@
     var track = MUSIC[key] || MUSIC[1];
     var stepDur = 60/track.tempo/2;
     var buf = new Float32Array(Math.round(stepDur*track.melody.length*AUDIO_SR));
+    function hz(midi){ return 440*Math.pow(2,(midi-69)/12); }
     for (var step=0;step<track.melody.length;step++){
       var t = step*stepDur;
-      var root = track.roots[((step/8)|0) % track.roots.length];
+      var bar = ((step/8)|0) % track.roots.length;
+      var root = track.roots[bar];
+      var tones = chordTones(track,bar);
       var mel = track.melody[step];
-      if (mel) addTone(buf,t,stepDur*1.7,440*Math.pow(2,(mel-69)/12),0,track.wave,0.34*track.level,true);
-      if (step % 2 === 0) {
-        var bass = root + [0,7,12,7][(step%8)/2];
-        addTone(buf,t,stepDur*1.9,440*Math.pow(2,(bass-69)/12),0,'triangle',0.32*track.level,true);
-        if (step % 4 === 0) addTone(buf,t,0.14,150,58,'sine',0.5*track.level,true);
-      } else {
-        var arp = root+24+track.arp[step%4];
-        addTone(buf,t,stepDur*0.9,440*Math.pow(2,(arp-69)/12),0,'sine',0.075*track.level,true);
-        addNoise(buf,t,0.045,0.07*track.level,true);
+      // Pulse lead with a quiet echo three eighths later.
+      if (mel) {
+        addTone(buf,t,stepDur*1.85,hz(mel),0,track.wave,0.3*track.level,true,0.8);
+        addTone(buf,t+stepDur*3,stepDur*1.4,hz(mel),0,track.wave,0.09*track.level,true,1.4);
       }
+      // Triangle bass on every eighth note.
+      addTone(buf,t,stepDur*0.95,hz(root+BASS_PATTERN[step%8]),0,'triangle',0.3*track.level,true,1.3);
+      // 16th-note chord arpeggio.
+      for (var sub=0; sub<2; sub++)
+        addTone(buf,t+sub*stepDur/2,stepDur*0.45,hz(root+24+tones[(step*2+sub)%4]),0,
+                track.wave,0.07*track.level,true,2.6);
+      // Drums: kick on 1 & 3, noise snare on 2 & 4, hats on the offbeats.
+      if (step % 4 === 0) addTone(buf,t,0.14,150,58,'sine',0.5*track.level,true,2.4);
+      if (step % 4 === 2) {
+        addNoise(buf,t,0.11,0.3*track.level,true);
+        addTone(buf,t,0.09,190,120,'triangle',0.14*track.level,true,2.6);
+      }
+      if (step % 2 === 1) addNoise(buf,t,0.04,0.065*track.level,true);
+      addNoise(buf,t+stepDur/2,0.03,0.035*track.level,true);
     }
+    // One gentle lowpass pass (run twice so the loop seam settles) to tame
+    // pulse-wave aliasing at this sample rate without dulling the tune.
+    var prev = 0;
+    for (var pass=0; pass<2; pass++)
+      for (var i=0;i<buf.length;i++){ prev += 0.72*(buf[i]-prev); buf[i] = prev; }
     return wavUrlFromSamples(buf,0.92);
   }
   // [freq, dur, type, vol, delay, slideTo] — same effects as sfxWeb, louder.
