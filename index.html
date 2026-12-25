@@ -208,7 +208,7 @@
     <div class="pill"><small>时间</small><b id="timer">0:00</b></div>
     <div class="pill" id="powerPill"><small>道具</small><b id="power">—</b></div>
     <div class="spacer"></div>
-    <button class="iconBtn" id="soundBtn" aria-label="音效开关">🔊</button>
+    <button class="iconBtn" id="soundBtn" aria-label="音乐与音效开关" title="音乐与音效开关">🔊</button>
     <button class="iconBtn" id="pauseBtn" aria-label="暂停或继续">⏸</button>
     <button class="iconBtn" id="restartBtn" aria-label="重开本关">↻</button>
   </div>
@@ -248,7 +248,10 @@
         <span class="rule">⌨️ 方向键/AD + 空格</span>
       </div>
       <div class="levels" id="levelCards"></div>
-      <button class="ghostBtn" id="challengeBtn">💌 复制挑战文案，发给朋友</button>
+      <div class="btnRow">
+        <button class="ghostBtn" id="soundTestBtn" style="border-width:3px;font-size:17px;padding:12px 30px;">🔊 开启声音 · 点一下试听</button>
+        <button class="ghostBtn" id="challengeBtn">💌 复制挑战文案，发给朋友</button>
+      </div>
       <p class="bestLine" id="bestLine"></p>
     </section>
 
@@ -343,11 +346,77 @@
   } catch(e){}
   function saveStore(){ try { localStorage.setItem('sweetAdventure', JSON.stringify(store)); } catch(e){} }
 
-  // ---------- audio (original WebAudio bleeps, created on first tap) ----------
+  // ---------- audio: original WebAudio music + sfx ----------
+  // Phones (especially WeChat on iPhone) keep WebAudio silent until it is
+  // created/resumed inside a real tap, and iOS also mutes it when the
+  // hardware silent switch is on. So: unlock on ANY first tap anywhere,
+  // play a near-silent <audio> blip once to switch iOS to the playback
+  // audio session (which ignores the silent switch), route everything
+  // through a boosted master + compressor so it is clearly audible on a
+  // phone speaker, and run a cheerful looping tune per level.
   var audioCtx = null, soundOn = true;
+  var masterGain = null, sfxGain = null, musicGain = null, noiseBuf = null;
+  var silentAudio = null, silentPlayed = false;
+  function playSilentUnlock(){
+    if (silentPlayed) return;
+    try {
+      if (!silentAudio) {
+        // 80ms near-silent WAV generated in code (no asset needed).
+        var sr = 22050, n = Math.floor(sr*0.08);
+        var buf = new ArrayBuffer(44+n*2), v = new DataView(buf);
+        function wstr(off,s){ for (var i=0;i<s.length;i++) v.setUint8(off+i, s.charCodeAt(i)); }
+        wstr(0,'RIFF'); v.setUint32(4,36+n*2,true); wstr(8,'WAVEfmt ');
+        v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+        v.setUint32(24,sr,true); v.setUint32(28,sr*2,true);
+        v.setUint16(32,2,true); v.setUint16(34,16,true);
+        wstr(36,'data'); v.setUint32(40,n*2,true);
+        for (var j=0;j<n;j++) v.setInt16(44+j*2, Math.round(Math.sin(j/sr*440*6.283)*120), true);
+        silentAudio = new Audio(URL.createObjectURL(new Blob([buf],{type:'audio/wav'})));
+        silentAudio.setAttribute('playsinline','');
+        silentAudio.preload = 'auto';
+      }
+      var p = silentAudio.play();
+      if (p && p.then) p.then(function(){ silentPlayed = true; }).catch(function(){});
+      else silentPlayed = true;
+    } catch(e){}
+  }
   function ensureAudio(){
-    if (!audioCtx) { try { audioCtx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e){} }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    // iOS 17+: ask for the playback audio session so sound is not muted
+    // by the hardware silent switch (WebAudio defaults to "ambient").
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e){}
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+        var comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.ratio.value = 6;
+        comp.attack.value = 0.004; comp.release.value = 0.18;
+        comp.connect(audioCtx.destination);
+        masterGain = audioCtx.createGain(); masterGain.gain.value = 1;
+        masterGain.connect(comp);
+        sfxGain = audioCtx.createGain(); sfxGain.gain.value = 2.4;
+        sfxGain.connect(masterGain);
+        musicGain = audioCtx.createGain(); musicGain.gain.value = 1;
+        musicGain.connect(masterGain);
+        noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate*0.5, audioCtx.sampleRate);
+        var d = noiseBuf.getChannelData(0);
+        for (var i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+        audioCtx.onstatechange = function(){
+          if (audioCtx.state === 'running') resumeMusicForState();
+        };
+      } catch(e){ audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state !== 'running') {
+      var p = audioCtx.resume();
+      if (p && p.catch) p.catch(function(){});
+    }
+    playSilentUnlock();
+    if (audioCtx) {
+      // A one-sample silent buffer kick, the classic iOS unlock.
+      try {
+        var b = audioCtx.createBuffer(1,1,22050), s = audioCtx.createBufferSource();
+        s.buffer = b; s.connect(audioCtx.destination); s.start(0);
+      } catch(e){}
+    }
   }
   // Best-effort immersive mode: on phones whose browser allows it (e.g.
   // Android Chrome/WeChat), entering a level goes fullscreen so the
@@ -373,16 +442,17 @@
   document.addEventListener('webkitfullscreenchange', scheduleResize);
   function tone(freq,dur,type,vol,delay,slideTo){
     if (!soundOn || !audioCtx) return;
+    if (audioCtx.state !== 'running') { var p = audioCtx.resume(); if (p && p.catch) p.catch(function(){}); }
     var t = audioCtx.currentTime + (delay||0);
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = type||'sine'; o.frequency.setValueAtTime(freq,t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t+dur);
     g.gain.setValueAtTime(vol||0.1,t);
     g.gain.exponentialRampToValueAtTime(0.001,t+dur);
-    o.connect(g); g.connect(audioCtx.destination);
+    o.connect(g); g.connect(sfxGain || audioCtx.destination);
     o.start(t); o.stop(t+dur+0.03);
   }
-  var sfx = {
+  var sfxWeb = {
     jump:function(){ tone(420,0.18,'sine',0.09,0,880); },
     djump:function(){ tone(660,0.16,'triangle',0.1,0,1180); },
     coin:function(){ tone(988,0.09,'square',0.05); tone(1319,0.22,'square',0.05,0.07); },
@@ -395,8 +465,357 @@
     key:function(){ [880,1175,1568].forEach(function(f,i){ tone(f,0.18,'triangle',0.1,i*0.08); }); },
     thunder:function(){ tone(90,0.4,'sawtooth',0.1,0,45); tone(1400,0.12,'square',0.04); },
     win:function(){ [523,659,784,1047,784,1047].forEach(function(f,i){ tone(f,0.26,'triangle',0.11,i*0.13); }); },
-    lose:function(){ [392,330,262,196].forEach(function(f,i){ tone(f,0.3,'triangle',0.1,i*0.16); }); }
+    lose:function(){ [392,330,262,196].forEach(function(f,i){ tone(f,0.3,'triangle',0.1,i*0.16); }); },
+    start:function(){ [523,659,784,1047].forEach(function(f,i){ tone(f,0.18,'triangle',0.11,i*0.08); }); },
+    click:function(){ tone(740,0.07,'triangle',0.055); }
   };
+
+  // ---------- background music (original tunes, one mood per level) ----------
+  // 64 eighth-note steps per loop: melody + bouncy bass + soft arp/hat/kick,
+  // scheduled with a lookahead timer so the beat never stutters.
+  var PHRASE_A = [72,0,76,79,81,0,79,76, 74,0,76,79,76,0,0,0];
+  var PHRASE_B = [69,0,72,76,77,0,76,74, 72,0,74,71,72,0,0,0];
+  var PHRASE_C = [79,0,81,84,81,0,79,76, 77,79,76,74,72,0,0,0];
+  var NIGHT_A  = [69,0,72,76,74,0,72,71, 69,0,0,0,64,0,67,0];
+  var NIGHT_B  = [65,0,69,72,71,0,69,67, 64,0,67,71,69,0,0,0];
+  function transpose(notes,semi){ return notes.map(function(n){ return n ? n+semi : 0; }); }
+  var MUSIC = {
+    menu:{ tempo:112, wave:'triangle', level:0.72, arp:[0,4,7,12],
+           melody:PHRASE_A.concat(PHRASE_B,PHRASE_A,PHRASE_C),
+           roots:[48,43,45,41,48,43,41,48] },
+    1:{ tempo:138, wave:'triangle', level:1, arp:[0,4,7,12],
+        melody:PHRASE_A.concat(PHRASE_B,PHRASE_A,PHRASE_C),
+        roots:[48,43,45,41,48,43,41,48] },
+    2:{ tempo:126, wave:'triangle', level:0.95, arp:[0,4,7,12],
+        melody:transpose(PHRASE_B.concat(PHRASE_A,PHRASE_C,PHRASE_A),5),
+        roots:[53,48,50,46,53,48,46,53] },
+    3:{ tempo:112, wave:'triangle', level:0.9, arp:[0,3,7,12],
+        melody:NIGHT_A.concat(NIGHT_B,NIGHT_A,NIGHT_B),
+        roots:[45,40,41,40,45,40,41,40] }
+  };
+  var music = { playing:false, timer:null, step:0, nextTime:0, track:null, key:null };
+  function noteAt(midi,t,dur,type,vol){
+    if (!midi || !audioCtx) return;
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = 440*Math.pow(2,(midi-69)/12);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol,t+0.015);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g); g.connect(musicGain || audioCtx.destination);
+    o.start(t); o.stop(t+dur+0.05);
+  }
+  function kickAt(t,vol){
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150,t);
+    o.frequency.exponentialRampToValueAtTime(58,t+0.12);
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.14);
+    o.connect(g); g.connect(musicGain || audioCtx.destination);
+    o.start(t); o.stop(t+0.16);
+  }
+  function hatAt(t,vol){
+    if (!noiseBuf) return;
+    var s = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+    s.buffer = noiseBuf;
+    f.type = 'highpass'; f.frequency.value = 6500;
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.045);
+    s.connect(f); f.connect(g); g.connect(musicGain || audioCtx.destination);
+    s.start(t, Math.random()*0.3); s.stop(t+0.06);
+  }
+  function playMusicStep(track,step,t,stepDur){
+    var root = track.roots[((step/8)|0) % track.roots.length];
+    noteAt(track.melody[step], t, stepDur*1.7, track.wave, 0.08*track.level);
+    if (step % 2 === 0) {
+      noteAt(root + [0,7,12,7][(step%8)/2], t, stepDur*1.9, 'triangle', 0.09*track.level);
+      if (step % 4 === 0) kickAt(t, 0.13*track.level);
+    } else {
+      noteAt(root+24+track.arp[step%4], t, stepDur*0.9, 'sine', 0.02*track.level);
+      hatAt(t, 0.014*track.level);
+    }
+  }
+  function scheduleMusic(){
+    if (!music.playing || !audioCtx || !music.track) return;
+    var stepDur = 60/music.track.tempo/2;
+    while (music.nextTime < audioCtx.currentTime + 0.28) {
+      playMusicStep(music.track, music.step, music.nextTime, stepDur);
+      music.step = (music.step+1) % music.track.melody.length;
+      music.nextTime += stepDur;
+    }
+  }
+  function stopMusicWeb(){
+    music.playing = false;
+    if (music.timer) { clearInterval(music.timer); music.timer = null; }
+  }
+  function startMusicWeb(key){
+    if (!soundOn) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    function begin(){
+      if (!soundOn) return;
+      if (music.playing && music.key === key) return;
+      stopMusicWeb();
+      music.track = MUSIC[key] || MUSIC[1];
+      music.key = key; music.step = 0;
+      music.nextTime = audioCtx.currentTime + 0.06;
+      music.playing = true;
+      scheduleMusic();
+      music.timer = setInterval(scheduleMusic, 90);
+    }
+    if (audioCtx.state === 'running') begin();
+    else {
+      var p = audioCtx.resume();
+      if (p && p.then) p.then(begin).catch(function(){});
+      else begin();
+    }
+  }
+  // Called after any unlock / when the tab comes back: (re)start whichever
+  // tune fits the current screen. Never creates a context on its own —
+  // that must happen inside a tap (ensureAudio's callers guarantee it).
+  function resumeMusicForState(){
+    if (!soundOn) return;
+    if (state === 'playing') startMusic(levelNum);
+    else if (state === 'ready') startMusic('menu');
+  }
+
+  // ---------- HTMLAudio playback (the audible path on iPhone) ----------
+  // In the Muse app / WeChat webview on iPhone, WebAudio runs in the
+  // "ambient" audio session: the hardware silent switch mutes it even
+  // while the context reports "running", which is exactly the reported
+  // "no sound at all". Media elements (<audio>) use the "playback"
+  // session and ignore the silent switch. So the tunes and effects are
+  // rendered to WAV blobs in code (same original melodies) and played
+  // through <audio> elements; WebAudio above remains only as a fallback
+  // if a media play() is ever rejected.
+  var AUDIO_SR = 22050;
+  function waveValue(type,phase){
+    var f = phase - Math.floor(phase);
+    if (type === 'square') return f < 0.5 ? 0.72 : -0.72;
+    if (type === 'sawtooth') return 2*f - 1;
+    if (type === 'triangle') return Math.asin(Math.sin(phase*6.2831853))*0.63662;
+    return Math.sin(phase*6.2831853);
+  }
+  function addTone(buf,startSec,dur,freq,freqEnd,type,vol,wrap){
+    var total = Math.floor(dur*AUDIO_SR), phase = 0;
+    var startIdx = Math.floor(startSec*AUDIO_SR);
+    for (var i=0;i<total;i++){
+      var t = i/AUDIO_SR;
+      var fNow = freqEnd ? freq*Math.pow(freqEnd/freq, t/dur) : freq;
+      phase += fNow/AUDIO_SR;
+      var attack = Math.min(1, t/0.008);
+      var fadeOut = Math.min(1, (dur-t)/0.012);
+      var env = attack*fadeOut*Math.exp(-2.1*t/dur);
+      var idx = startIdx + i;
+      if (wrap) idx = ((idx % buf.length) + buf.length) % buf.length;
+      else if (idx >= buf.length) break;
+      buf[idx] += waveValue(type,phase)*vol*env;
+    }
+  }
+  function addNoise(buf,startSec,dur,vol,wrap){
+    var total = Math.floor(dur*AUDIO_SR), prev = 0;
+    var startIdx = Math.floor(startSec*AUDIO_SR);
+    for (var i=0;i<total;i++){
+      var t = i/AUDIO_SR;
+      var white = Math.random()*2-1;
+      var bright = (white - prev)*0.7; prev = white;
+      var env = Math.min(1,t/0.004)*Math.min(1,(dur-t)/0.01)*Math.exp(-3.2*t/dur);
+      var idx = startIdx + i;
+      if (wrap) idx = ((idx % buf.length) + buf.length) % buf.length;
+      else if (idx >= buf.length) break;
+      buf[idx] += bright*vol*env;
+    }
+  }
+  function wavUrlFromSamples(buf,peakTarget){
+    var peak = 0, i;
+    for (i=0;i<buf.length;i++){ var a = Math.abs(buf[i]); if (a>peak) peak=a; }
+    var scaleF = peak>0 ? Math.min(2.2,(peakTarget||0.92)/peak) : 1;
+    var n = buf.length;
+    var ab = new ArrayBuffer(44+n*2), v = new DataView(ab);
+    function wstr(off,s){ for (var j=0;j<s.length;j++) v.setUint8(off+j,s.charCodeAt(j)); }
+    wstr(0,'RIFF'); v.setUint32(4,36+n*2,true); wstr(8,'WAVEfmt ');
+    v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,AUDIO_SR,true); v.setUint32(28,AUDIO_SR*2,true);
+    v.setUint16(32,2,true); v.setUint16(34,16,true);
+    wstr(36,'data'); v.setUint32(40,n*2,true);
+    for (i=0;i<n;i++){
+      var s = Math.max(-1,Math.min(1,buf[i]*scaleF));
+      v.setInt16(44+i*2, Math.round(s*32767), true);
+    }
+    try {
+      return URL.createObjectURL(new Blob([ab],{type:'audio/wav'}));
+    } catch(e) {
+      var bytes = new Uint8Array(ab), bin = '';
+      for (i=0;i<bytes.length;i+=8192)
+        bin += String.fromCharCode.apply(null, bytes.subarray(i,Math.min(i+8192,bytes.length)));
+      return 'data:audio/wav;base64,' + btoa(bin);
+    }
+  }
+  function renderTrackUrl(key){
+    var track = MUSIC[key] || MUSIC[1];
+    var stepDur = 60/track.tempo/2;
+    var buf = new Float32Array(Math.round(stepDur*track.melody.length*AUDIO_SR));
+    for (var step=0;step<track.melody.length;step++){
+      var t = step*stepDur;
+      var root = track.roots[((step/8)|0) % track.roots.length];
+      var mel = track.melody[step];
+      if (mel) addTone(buf,t,stepDur*1.7,440*Math.pow(2,(mel-69)/12),0,track.wave,0.34*track.level,true);
+      if (step % 2 === 0) {
+        var bass = root + [0,7,12,7][(step%8)/2];
+        addTone(buf,t,stepDur*1.9,440*Math.pow(2,(bass-69)/12),0,'triangle',0.32*track.level,true);
+        if (step % 4 === 0) addTone(buf,t,0.14,150,58,'sine',0.5*track.level,true);
+      } else {
+        var arp = root+24+track.arp[step%4];
+        addTone(buf,t,stepDur*0.9,440*Math.pow(2,(arp-69)/12),0,'sine',0.075*track.level,true);
+        addNoise(buf,t,0.045,0.07*track.level,true);
+      }
+    }
+    return wavUrlFromSamples(buf,0.92);
+  }
+  // [freq, dur, type, vol, delay, slideTo] — same effects as sfxWeb, louder.
+  var SFX_DEFS = {
+    jump:[[420,0.18,'sine',0.5,0,880]],
+    djump:[[660,0.16,'triangle',0.55,0,1180]],
+    coin:[[988,0.09,'square',0.3,0],[1319,0.22,'square',0.3,0.07]],
+    stomp:[[520,0.16,'sine',0.6,0,180]],
+    bump:[[180,0.1,'square',0.38,0]],
+    power:[[659,0.16,'triangle',0.5,0],[784,0.16,'triangle',0.5,0.07],[988,0.16,'triangle',0.5,0.14],[1319,0.16,'triangle',0.5,0.21]],
+    hurt:[[300,0.28,'sawtooth',0.36,0,140]],
+    spring:[[300,0.28,'sine',0.55,0,1250]],
+    checkpoint:[[784,0.14,'triangle',0.5,0],[1047,0.24,'triangle',0.5,0.1]],
+    key:[[880,0.18,'triangle',0.5,0],[1175,0.18,'triangle',0.5,0.08],[1568,0.18,'triangle',0.5,0.16]],
+    thunder:[[90,0.4,'sawtooth',0.5,0,45],[1400,0.12,'square',0.2,0]],
+    win:[[523,0.26,'triangle',0.5,0],[659,0.26,'triangle',0.5,0.13],[784,0.26,'triangle',0.5,0.26],[1047,0.26,'triangle',0.5,0.39],[784,0.26,'triangle',0.5,0.52],[1047,0.26,'triangle',0.5,0.65]],
+    lose:[[392,0.3,'triangle',0.5,0],[330,0.3,'triangle',0.5,0.16],[262,0.3,'triangle',0.5,0.32],[196,0.3,'triangle',0.5,0.48]],
+    start:[[523,0.18,'triangle',0.55,0],[659,0.18,'triangle',0.55,0.08],[784,0.18,'triangle',0.55,0.16],[1047,0.18,'triangle',0.55,0.24]],
+    click:[[740,0.07,'triangle',0.34,0]]
+  };
+  function renderSfxUrl(name){
+    var def = SFX_DEFS[name] || SFX_DEFS.click;
+    var dur = 0.06;
+    def.forEach(function(d){ dur = Math.max(dur,(d[4]||0)+d[1]+0.06); });
+    var buf = new Float32Array(Math.ceil(dur*AUDIO_SR));
+    def.forEach(function(d){ addTone(buf,d[4]||0,d[1],d[0],d[5]||0,d[2],d[3],false); });
+    if (name === 'thunder') addNoise(buf,0,0.35,0.45,false);
+    return wavUrlFromSamples(buf,0.95);
+  }
+  var sfxEls = {}, sfxUrls = {}, musicUrls = {};
+  var htmlMusicEl = null, htmlMusicKey = null, htmlMusicWanted = null;
+  function sfxUrl(name){
+    if (!sfxUrls[name]) sfxUrls[name] = renderSfxUrl(name);
+    return sfxUrls[name];
+  }
+  function getSfxEl(name){
+    if (!sfxEls[name]) {
+      var a = new Audio();
+      a.preload = 'auto';
+      a.setAttribute('playsinline','');
+      sfxEls[name] = a;
+    }
+    return sfxEls[name];
+  }
+  function playSfxHtml(name,fallback){
+    if (!soundOn) return true;
+    try {
+      var a = getSfxEl(name);
+      a._token = (a._token||0) + 1;
+      var url = sfxUrl(name);
+      if (a._url !== url) { a.src = url; a._url = url; }
+      a.muted = false;
+      a.volume = 1;
+      try { a.currentTime = 0; } catch(e){}
+      var p = a.play();
+      if (p && p.catch) p.catch(function(){ if (fallback) fallback(); });
+      return true;
+    } catch(e){ return false; }
+  }
+  var sfx = {};
+  Object.keys(sfxWeb).forEach(function(name){
+    sfx[name] = function(){
+      if (!soundOn) return;
+      if (!playSfxHtml(name,function(){ sfxWeb[name](); })) sfxWeb[name]();
+    };
+  });
+  // iOS only lets a media element play outside a tap after that element
+  // has played once inside a tap. Bless every effect element (muted,
+  // then paused) on the first real tap so jump/coin sounds during
+  // gameplay are allowed. Token guards keep a bless from pausing a
+  // real effect that started in the same tap.
+  var sfxBlessed = false, lastBlessAt = 0;
+  function blessAudioElements(){
+    if (sfxBlessed) return;
+    var now = Date.now();
+    if (now - lastBlessAt < 800) return;
+    lastBlessAt = now;
+    var names = Object.keys(SFX_DEFS);
+    var pending = names.length, anyFail = false;
+    function check(){ if (--pending <= 0 && !anyFail) sfxBlessed = true; }
+    names.forEach(function(name){
+      var a = getSfxEl(name);
+      if (a._blessed) { check(); return; }
+      var token = (a._token = (a._token||0) + 1);
+      var url = sfxUrl(name);
+      if (a._url !== url) { a.src = url; a._url = url; }
+      // iOS ignores media-element volume, so mute for the bless play or
+      // every effect would blast at once on the first tap.
+      a.muted = true;
+      a.volume = 0;
+      try {
+        var p = a.play();
+        if (p && p.then) {
+          p.then(function(){
+            a._blessed = true;
+            if (a._token === token) {
+              a.pause();
+              try { a.currentTime = 0; } catch(e){}
+              a.muted = false;
+              a.volume = 1;
+            }
+            check();
+          }).catch(function(){ a.muted = false; a.volume = 1; anyFail = true; check(); });
+        } else {
+          a.pause(); a.muted = false; a.volume = 1; a._blessed = true; check();
+        }
+      } catch(e){ a.muted = false; a.volume = 1; anyFail = true; check(); }
+    });
+  }
+  function getMusicEl(){
+    if (!htmlMusicEl) {
+      htmlMusicEl = new Audio();
+      htmlMusicEl.loop = true;
+      htmlMusicEl.preload = 'auto';
+      htmlMusicEl.setAttribute('playsinline','');
+      htmlMusicEl.volume = 0.92;
+    }
+    return htmlMusicEl;
+  }
+  function startMusic(key){
+    if (!soundOn) return;
+    ensureAudio();
+    htmlMusicWanted = key;
+    try {
+      var a = getMusicEl();
+      if (htmlMusicKey === key && !a.paused && !a.ended) { stopMusicWeb(); return; }
+      if (!musicUrls[key]) musicUrls[key] = renderTrackUrl(key);
+      if (a._url !== musicUrls[key]) { a.src = musicUrls[key]; a._url = musicUrls[key]; }
+      htmlMusicKey = key;
+      a.loop = true;
+      a.volume = 0.92;
+      stopMusicWeb();
+      var p = a.play();
+      if (p && p.catch) p.catch(function(){
+        // Rejected (e.g. pointerdown is not a media gesture on iOS):
+        // fall back to WebAudio now; the next tap retries the element
+        // because it is still paused with htmlMusicWanted set.
+        if (soundOn && htmlMusicWanted === key) startMusicWeb(key);
+      });
+    } catch(e){ startMusicWeb(key); }
+  }
+  function stopMusic(){
+    htmlMusicWanted = null;
+    if (htmlMusicEl) { try { htmlMusicEl.pause(); } catch(e){} }
+    stopMusicWeb();
+  }
 
   // ---------- level definitions ----------
   var GROUND_Y = 460;
@@ -622,6 +1041,7 @@
   }
 
   function startLevel(n){
+    ensureAudio();
     levelNum = n;
     level = buildLevel(n);
     scoreAtStart = score;
@@ -637,6 +1057,8 @@
     showOnly(null);
     updateHUD();
     toast(level.name + ' · 出发！🎀');
+    sfx.start();
+    startMusic(n);
   }
   function placePlayer(x,y){
     player.x=x; player.y=y; player.vx=0; player.vy=0; player.face=1;
@@ -644,6 +1066,7 @@
   }
   function goHome(){
     state='ready'; level=null; buildLevelCards(); showOnly('startScreen'); updateHUD();
+    startMusic('menu');
   }
 
   // ---------- effects ----------
@@ -688,6 +1111,7 @@
   }
   function gameOver(){
     state='over';
+    stopMusic();
     if (score>store.best) store.best=score;
     saveStore();
     el.overScore.textContent=score;
@@ -699,6 +1123,7 @@
   }
   function completeLevel(){
     state='complete';
+    stopMusic();
     var timeBonus = Math.max(0, Math.round((level.par*1.6 - timer))*5);
     score += 500 + timeBonus;
     var rating = 1;
@@ -1671,6 +2096,7 @@
 
   var jumpKeys={};
   window.addEventListener('keydown',function(e){
+    ensureAudio(); blessAudioElements(); resumeMusicForState();
     var k=e.key;
     if (k==='ArrowLeft'||k==='a'||k==='A'){ input.left=true; e.preventDefault(); }
     else if (k==='ArrowRight'||k==='d'||k==='D'){ input.right=true; e.preventDefault(); }
@@ -1689,7 +2115,39 @@
     else if (k===' '||k==='ArrowUp'||k==='w'||k==='W'){ jumpKeys[k]=false; releaseJump(); }
   });
   document.addEventListener('visibilitychange',function(){
-    if (document.hidden && state==='playing') togglePause(true);
+    if (document.hidden){
+      if (state==='playing') togglePause(true);
+      else stopMusic();
+    } else {
+      resumeMusicForState();
+    }
+  });
+  // Unlock sound on ANY tap anywhere (menu, HUD, pads) — not just specific
+  // buttons — and start the right tune for the current screen. iOS does
+  // not treat pointerdown/touchstart as a media gesture, only the
+  // release (touchend/pointerup/click), so listen to all of them and
+  // dedupe the click blip. UI buttons also get a soft click blip.
+  var lastClickBlipAt = 0;
+  function unlockAudioFromGesture(e){
+    ensureAudio();
+    var type = e && e.type;
+    if (type === 'click' || type === 'touchend' || type === 'pointerup') blessAudioElements();
+    var t = e && e.target;
+    var btn = (t && t.closest) ? t.closest('button') : null;
+    // Tapping a level card starts that level's tune in startLevel; don't
+    // start the menu tune for a split second first.
+    if (!(btn && btn.classList.contains('levelCard'))) resumeMusicForState();
+    if (btn && soundOn && !btn.classList.contains('padBtn') && !btn.classList.contains('levelCard') &&
+        btn.id !== 'soundBtn' && btn.id !== 'soundTestBtn') {
+      var now = Date.now();
+      if (now - lastClickBlipAt > 450) { lastClickBlipAt = now; sfx.click(); }
+    }
+  }
+  ['pointerdown','touchstart','pointerup','touchend','click'].forEach(function(type){
+    document.addEventListener(type, unlockAudioFromGesture, { capture:true, passive:true });
+  });
+  document.addEventListener('WeixinJSBridgeReady', function(){
+    ensureAudio(); resumeMusicForState();
   });
   // Kill every long-press affordance page-wide (HUD included, not just the
   // stage): no context menu, no text selection, no image drag, no pinch
@@ -1707,10 +2165,12 @@
   function togglePause(force){
     if (state==='playing' || (force&&state==='playing')){
       state='paused';
+      stopMusic();
       el.pauseSub.textContent=level.name+' · 已用时 '+fmtTime(timer)+' · '+score+' 分';
       showOnly('pauseScreen');
     } else if (state==='paused' && !force){
       state='playing'; showOnly(null);
+      ensureAudio(); startMusic(levelNum);
     }
   }
   function restartLevel(){
@@ -1730,8 +2190,25 @@
   el.soundBtn.addEventListener('click',function(){
     soundOn=!soundOn;
     el.soundBtn.textContent=soundOn?'🔊':'🔇';
-    if (soundOn){ ensureAudio(); tone(880,0.15,'sine',0.1); }
-    toast(soundOn?'音效已打开 🔊':'音效已关闭 🔇');
+    if (soundOn){
+      ensureAudio();
+      blessAudioElements();
+      resumeMusicForState();
+      sfx.start();
+      toast('音乐和音效已打开 🔊');
+    } else {
+      stopMusic();
+      toast('音乐和音效已关闭 🔇');
+    }
+  });
+  document.getElementById('soundTestBtn').addEventListener('click',function(){
+    soundOn=true;
+    el.soundBtn.textContent='🔊';
+    ensureAudio();
+    blessAudioElements();
+    startMusic('menu');
+    sfx.start();
+    toast('🔊 声音已开启，没听到请调大媒体音量');
   });
   document.getElementById('resumeBtn').addEventListener('click',function(){ togglePause(); });
   document.getElementById('pauseRestartBtn').addEventListener('click',restartLevel);
@@ -1793,7 +2270,15 @@
     teleport:function(x,y){ player.x=x; player.y=(y===undefined?GROUND_Y-58:y); player.vx=0; player.vy=0; },
     hold:function(dir,on){ if(dir==='left')input.left=!!on; if(dir==='right')input.right=!!on; },
     jump:function(){ pressJump(); },
-    releaseJump:releaseJump
+    releaseJump:releaseJump,
+    audio:function(){ return { ctx:audioCtx?audioCtx.state:'none', soundOn:soundOn,
+      music:music.playing, musicKey:music.key, musicStep:music.step,
+      htmlMusicKey:htmlMusicKey, htmlMusicWanted:htmlMusicWanted,
+      htmlMusicPaused:htmlMusicEl?htmlMusicEl.paused:null,
+      htmlMusicTime:htmlMusicEl?Math.round(htmlMusicEl.currentTime*10)/10:null,
+      htmlMusicReady:htmlMusicEl?htmlMusicEl.readyState:null,
+      sfxBlessed:sfxBlessed,
+      audioSession:(navigator.audioSession&&navigator.audioSession.type)||null }; }
   };
 })();
 </script>

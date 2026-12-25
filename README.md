@@ -1,2 +1,3 @@
-# sweetheart-adventure
-甜心大冒险 - 横版闯关小游戏
+# 甜心大冒险
+
+横版闯关小游戏，打开 GitHub Pages 链接即可游玩。建议手机横屏游玩。
