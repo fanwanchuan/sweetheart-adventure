@@ -4,6 +4,12 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 <meta name="color-scheme" content="light" />
+<!-- Tint any browser chrome the page is allowed to tint pink instead of
+     white, and let home-screen launches run without browser bars. -->
+<meta name="theme-color" content="#ffd9e8" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <link rel="icon" href="data:," />
 <title>甜心大冒险 · 自拍小游戏</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,21 +23,23 @@
   ::selection { background:transparent; }
   img { -webkit-user-drag:none; }
   button:focus:not(:focus-visible) { outline:none; }
-  html,body { margin:0; padding:0; height:100%; overscroll-behavior:none; }
+  /* Edge-to-edge: the pink scene fills every pixel the browser gives the
+     page — no white margins top or bottom. html itself is pink too, so
+     even an overscroll/safe-area sliver never shows white. The bottom
+     safe-area is handled as padding inside the controls/overlays, not by
+     shrinking the stage. */
+  html,body { margin:0; padding:0; height:100%; overscroll-behavior:none; background:#ffd3e4; }
   body {
     font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
     background:linear-gradient(180deg,#fff5f8,#ffe3ee 60%,#ffd3e4);
     color:#7a2340; overflow:hidden; position:fixed; inset:0; width:100%;
-    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
   }
   /* --app-h is set from visualViewport/innerHeight in JS so the game fits the
      height actually left after browser/share-page chrome; dvh is the fallback. */
-  #app { height:calc(100svh - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-         height:calc(100dvh - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-         height:calc(var(--app-h,100dvh) - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  #app { height:100svh; height:100dvh; height:var(--app-h,100dvh);
          display:flex; flex-direction:column; position:relative; }
   /* ---------- HUD ---------- */
-  #hud { display:flex; align-items:center; gap:5px; padding:7px 8px 5px; font-weight:700; z-index:6; flex-wrap:nowrap; }
+  #hud { display:flex; align-items:center; gap:5px; padding:calc(7px + env(safe-area-inset-top,0px)) calc(8px + env(safe-area-inset-right,0px)) 5px calc(8px + env(safe-area-inset-left,0px)); font-weight:700; z-index:6; flex-wrap:nowrap; }
   .pill { background:rgba(255,255,255,.82); border:1.5px solid rgba(255,194,214,.8); border-radius:999px; padding:3px 9px; font-size:14px; line-height:1.25; white-space:nowrap; }
   .pill small { display:block; font-size:9px; font-weight:600; color:#c0567c; letter-spacing:.06em; }
   .pill b { font-size:16px; color:#d6336c; font-variant-numeric:tabular-nums; }
@@ -341,6 +349,28 @@
     if (!audioCtx) { try { audioCtx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e){} }
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   }
+  // Best-effort immersive mode: on phones whose browser allows it (e.g.
+  // Android Chrome/WeChat), entering a level goes fullscreen so the
+  // browser's own top/bottom bars disappear. Where fullscreen is not
+  // available (iPhone WeChat/Safari) this silently does nothing and the
+  // game simply fills all the space between those bars. Tried once per
+  // session so a player who exits fullscreen is not forced back in.
+  var immersiveTried = false;
+  function tryImmersive(){
+    if (immersiveTried) return;
+    immersiveTried = true;
+    try {
+      if (!window.matchMedia || !window.matchMedia('(pointer:coarse)').matches) return;
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      var root = document.documentElement;
+      var req = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!req) return;
+      var p = req.call(root);
+      if (p && p.catch) p.catch(function(){});
+    } catch(e){}
+  }
+  document.addEventListener('fullscreenchange', scheduleResize);
+  document.addEventListener('webkitfullscreenchange', scheduleResize);
   function tone(freq,dur,type,vol,delay,slideTo){
     if (!soundOn || !audioCtx) return;
     var t = audioCtx.currentTime + (delay||0);
@@ -574,7 +604,7 @@
         '<div class="lvDesc">'+m.desc+'</div><div class="lvStars">'+('⭐'.repeat(st))+(locked?'通关上一关解锁':'☆'.repeat(3-st))+'</div>';
       btn.addEventListener('click', function(){
         if (locked) { toast('先通关上一关才能解锁哦 🔒'); return; }
-        ensureAudio(); score = 0; startLevel(i+1);
+        ensureAudio(); tryImmersive(); score = 0; startLevel(i+1);
       });
       el.levelCards.appendChild(btn);
     });
