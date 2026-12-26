@@ -87,8 +87,8 @@
   .sub { margin:0; font-size:15px; font-weight:600; color:#a63d63; max-width:340px; }
   .howto { display:flex; flex-wrap:wrap; gap:7px; justify-content:center; max-width:560px; margin:14px 0 4px; }
   .rule { background:rgba(255,255,255,.93); border:2px solid #ffd0df; border-radius:14px; padding:6px 11px; font-size:13.5px; font-weight:700; color:#8a2b4e; }
-  .levels { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin:16px 0 6px; }
-  .levelCard { width:158px; border:3px solid #ffb3cd; background:rgba(255,255,255,.95); border-radius:20px; padding:14px 10px 12px; cursor:pointer; color:#7a2340; font-family:inherit; box-shadow:0 8px 20px rgba(214,51,108,.18); transition:transform .1s; }
+  .levels { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin:14px 0 6px; max-width:640px; }
+  .levelCard { width:min(29vw,158px); border:3px solid #ffb3cd; background:rgba(255,255,255,.95); border-radius:20px; padding:14px 10px 12px; cursor:pointer; color:#7a2340; font-family:inherit; box-shadow:0 8px 20px rgba(214,51,108,.18); transition:transform .1s; }
   .levelCard:active { transform:scale(.96); }
   .levelCard .lvIcon { font-size:34px; line-height:1.1; }
   .levelCard .lvName { font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif; font-size:20px; color:#d6336c; margin:3px 0 2px; }
@@ -144,11 +144,11 @@
     .sub { font-size:13.5px; line-height:1.45; max-width:430px; }
     .howto { margin:8px 0 2px; gap:5px; }
     .rule { padding:3px 9px; font-size:12px; border-radius:10px; border-width:1.5px; }
-    .levels { margin:9px 0 4px; gap:9px; flex-wrap:nowrap; }
-    .levelCard { width:min(25vw,150px); padding:9px 8px 8px; border-radius:16px; border-width:2.5px; }
+    .levels { margin:9px 0 4px; gap:7px; flex-wrap:nowrap; max-width:none; }
+    .levelCard { width:min(14.6vw,132px); padding:8px 5px 7px; border-radius:14px; border-width:2.5px; }
     .levelCard .lvIcon { font-size:24px; }
-    .levelCard .lvName { font-size:18px; margin:2px 0 1px; }
-    .levelCard .lvDesc { font-size:11px; min-height:30px; }
+    .levelCard .lvName { font-size:15px; margin:2px 0 1px; white-space:nowrap; }
+    .levelCard .lvDesc { font-size:10px; min-height:28px; }
     .levelCard .lvStars { font-size:13px; margin-top:3px; }
     .bigBtn { min-height:47px; padding:9px 34px; font-size:21px; margin-top:9px; box-shadow:0 6px 0 #c2185b,0 12px 22px rgba(236,72,153,.45); }
     .ghostBtn { min-height:39px; padding:7px 20px; font-size:14px; margin-top:8px; }
@@ -237,7 +237,7 @@
         </div>
         <div class="titleCol">
           <h1>甜心大冒险</h1>
-          <p class="sub">你本人当主角，闯糖果王国三关！跑、跳、踩小云怪、顶礼物砖，最后打败大乌云 👑</p>
+          <p class="sub">你本人当主角，闯糖果王国六关！跑、跳、踩小云怪、顶礼物砖，最后打败大乌云 👑</p>
         </div>
       </div>
       <div class="howto">
@@ -339,10 +339,15 @@
   function fmtTime(s){ s=Math.floor(s); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
 
   // ---------- persistent progress (localStorage, session fallback) ----------
-  var store = { unlocked:1, best:0, stars:[0,0,0] };
+  var MAX_LEVEL = 6;
+  var store = { unlocked:1, best:0, stars:[0,0,0,0,0,0] };
   try {
     var raw = localStorage.getItem('sweetAdventure');
-    if (raw) { var p = JSON.parse(raw); if (p) { store.unlocked = clamp(p.unlocked||1,1,3); store.best = p.best||0; store.stars = p.stars||[0,0,0]; } }
+    if (raw) { var p = JSON.parse(raw); if (p) {
+      store.unlocked = clamp(p.unlocked||1,1,MAX_LEVEL); store.best = p.best||0;
+      var oldStars = Array.isArray(p.stars) ? p.stars : [];
+      for (var si=0; si<MAX_LEVEL; si++) store.stars[si] = clamp(oldStars[si]||0,0,3);
+    } }
   } catch(e){}
   function saveStore(){ try { localStorage.setItem('sweetAdventure', JSON.stringify(store)); } catch(e){} }
 
@@ -470,51 +475,49 @@
     click:function(){ tone(740,0.07,'triangle',0.055); }
   };
 
-  // ---------- background music: light, cute music-box style ----------
-  // Original gentle tunes: a soft triangle-wave lead with plenty of
-  // breathing room, a round bass note on beats 1 & 3, and quiet eighth-
-  // note chord sparkles. No snare/hat noise and a slower tempo than the
-  // old chiptune, so it stays cheerful without getting tiring. 64
-  // eighth-note steps (8 bars) per loop; `chords` marks each bar
-  // major/minor so the sparkles follow the harmony.
-  var MELODY_MAIN = [
-    76,0,79,0,81,79,76,0,    // C
-    74,0,71,0,74,79,74,0,    // G
-    76,0,81,0,79,76,74,0,    // Am
-    77,0,76,0,74,72,74,0,    // F
-    79,0,76,0,72,76,79,0,    // C
-    81,0,79,0,74,71,74,0,    // G
-    77,81,79,77,76,74,72,0,  // F
-    74,0,71,0,72,0,0,0       // G -> back to the top
+  // ---------- background music: one theme per level, silent menu ----------
+  // The home/menu screen has NO BGM by design; a tune starts only when a
+  // level is entered. Three original arrangements matched to the worlds:
+  // grass = bouncy platformer (marimba lead, oom-pah bass, woodblock),
+  // castle = 3/4 waltz (flute + harp, 6 eighth-steps per bar),
+  // night = minor adventure (bell + strings + soft timpani).
+  // Levels 4-6 reuse the same arrangements transposed/faster.
+  var MELODY_GRASS = [
+    72,76,79,76,81,0,79,76,  77,81,79,77,76,74,72,0,
+    72,76,79,84,81,79,76,79, 83,0,79,0,74,79,83,0,
+    84,0,81,79,76,79,81,0,   77,81,84,81,79,77,76,74,
+    74,79,83,79,81,79,74,71, 72,76,79,0,84,0,0,0
+  ];
+  var MELODY_CASTLE = [
+    77,0,81,0,84,0,  82,0,79,0,74,0,  81,0,84,0,81,0,  79,0,76,0,72,0,
+    77,0,81,0,84,0,  86,0,84,81,79,0, 81,0,79,0,76,0,  77,0,0,0,0,0
   ];
   var MELODY_NIGHT = [
-    69,0,72,0,76,72,69,0,    // Am
-    71,0,68,0,71,76,71,0,    // E
-    72,0,77,0,76,72,69,0,    // F
-    71,0,68,0,64,68,71,0,    // E
-    76,0,72,0,69,72,76,0,    // Am
-    74,0,71,0,68,71,74,0,    // E
-    77,0,76,0,72,69,72,0,    // F
-    71,0,68,0,69,0,0,0       // E -> Am
+    69,0,72,76,74,72,69,0,  77,0,76,72,74,0,72,0,
+    74,0,77,81,79,77,74,0,  76,0,71,68,71,0,76,0,
+    81,0,79,76,74,72,69,0,  77,81,79,77,76,74,72,0,
+    71,0,76,0,80,0,76,0,    69,0,72,0,69,0,0,0
   ];
   function transpose(notes,semi){ return notes.map(function(n){ return n ? n+semi : 0; }); }
   var MUSIC = {
-    menu:{ tempo:112, wave:'triangle', level:0.55,
-           melody:MELODY_MAIN,
-           roots:[48,43,45,41,48,43,41,43],
-           chords:['M','M','m','M','M','M','M','M'] },
-    1:{ tempo:120, wave:'triangle', level:0.6,
-        melody:MELODY_MAIN,
-        roots:[48,43,45,41,48,43,41,43],
+    1:{ style:'grass', stepsPerBar:8, tempo:138, level:1,
+        melody:MELODY_GRASS, roots:[48,41,48,43,48,41,43,48],
+        chords:['M','M','M','M','M','M','M','M'] },
+    2:{ style:'castle', stepsPerBar:6, tempo:150, level:1,
+        melody:MELODY_CASTLE, roots:[53,46,50,48,53,46,48,53],
         chords:['M','M','m','M','M','M','M','M'] },
-    2:{ tempo:116, wave:'triangle', level:0.58,
-        melody:transpose(MELODY_MAIN,5),
-        roots:[53,48,50,46,53,48,46,48],
+    3:{ style:'night', stepsPerBar:8, tempo:126, level:1,
+        melody:MELODY_NIGHT, roots:[45,41,38,40,45,41,40,45],
+        chords:['m','M','m','M','m','M','M','m'] },
+    4:{ style:'grass', stepsPerBar:8, tempo:146, level:1.02,
+        melody:transpose(MELODY_GRASS,2), roots:[50,43,50,45,50,43,45,50],
+        chords:['M','M','M','M','M','M','M','M'] },
+    5:{ style:'castle', stepsPerBar:6, tempo:158, level:1.02,
+        melody:transpose(MELODY_CASTLE,2), roots:[55,48,52,50,55,48,50,55],
         chords:['M','M','m','M','M','M','M','M'] },
-    3:{ tempo:104, wave:'triangle', level:0.52,
-        melody:MELODY_NIGHT,
-        roots:[45,40,41,40,45,40,41,40],
-        chords:['m','M','M','M','m','M','M','M'] }
+    6:{ style:'night', stepsPerBar:8, tempo:138, level:1.05,
+        melody:transpose(MELODY_NIGHT,-2), roots:[43,39,36,38,43,39,38,43],
+        chords:['m','M','m','M','m','M','M','m'] }
   };
   var BASS_PATTERN = [0,0,12,0,7,7,12,7];
   function chordTones(track,bar){
@@ -525,8 +528,9 @@
   function noteAt(midi,t,dur,type,vol,sustain){
     if (!midi || !audioCtx) return;
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    // WebAudio has no pulse wave; square is its closest chiptune voice.
-    o.type = type === 'pulse' ? 'square' : type;
+    // Map arrangement voices onto WebAudio oscillator types.
+    o.type = (type==='strings'||type==='brass'||type==='bass') ? 'triangle'
+      : (type==='sine'||type==='triangle'||type==='square'||type==='sawtooth') ? type : 'sine';
     o.frequency.value = 440*Math.pow(2,(midi-69)/12);
     g.gain.setValueAtTime(0.0001,t);
     g.gain.exponentialRampToValueAtTime(vol,t+0.008);
@@ -534,6 +538,16 @@
     g.gain.exponentialRampToValueAtTime(0.001,t+dur);
     o.connect(g); g.connect(musicGain || audioCtx.destination);
     o.start(t); o.stop(t+dur+0.05);
+    // Bright harmonic partial so marimba/bell read as struck instruments.
+    if (type==='marimba' || type==='bell') {
+      var o2 = audioCtx.createOscillator(), g2 = audioCtx.createGain();
+      o2.type = 'sine';
+      o2.frequency.value = o.frequency.value * (type==='bell' ? 2.76 : 4);
+      g2.gain.setValueAtTime(vol*0.32,t);
+      g2.gain.exponentialRampToValueAtTime(0.001,t+Math.min(dur,0.28));
+      o2.connect(g2); g2.connect(musicGain || audioCtx.destination);
+      o2.start(t); o2.stop(t+Math.min(dur,0.28)+0.03);
+    }
   }
   function kickAt(t,vol){
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
@@ -566,20 +580,43 @@
     s.start(t, Math.random()*0.3); s.stop(t+0.13);
   }
   function playMusicStep(track,step,t,stepDur){
-    var bar = ((step/8)|0) % track.roots.length;
+    var spb = track.stepsPerBar;
+    var bar = ((step/spb)|0) % track.roots.length;
     var root = track.roots[bar];
     var tones = chordTones(track,bar);
-    // Soft music-box lead with a faint echo two eighths later.
-    noteAt(track.melody[step], t, stepDur*2.2, track.wave, 0.05*track.level, true);
-    noteAt(track.melody[step], t+stepDur*2, stepDur*1.6, 'sine', 0.012*track.level);
-    // Round bass on beats 1 & 3 only (root, then fifth).
-    if (step % 8 === 0) noteAt(root, t, stepDur*3.4, 'sine', 0.075*track.level, true);
-    if (step % 8 === 4) noteAt(root+7, t, stepDur*3.4, 'sine', 0.06*track.level, true);
-    // Quiet chord sparkles on the offbeats.
-    if (step % 2 === 1)
-      noteAt(root+24+tones[((step-1)/2)%4], t, stepDur*1.1, 'sine', 0.016*track.level);
-    // A soft heartbeat kick on beats 1 & 3; no snare or hats.
-    if (step % 4 === 0) kickAt(t, 0.05*track.level);
+    var beat = step % spb, mel = track.melody[step], lv = track.level;
+    if (track.style === 'grass') {
+      if (mel) {
+        noteAt(mel, t, stepDur*1.9, 'marimba', 0.045*lv, true);
+        noteAt(mel-12, t, stepDur*1.2, 'brass', 0.011*lv);
+      }
+      if (step % 2 === 0) noteAt(step%4===0 ? root : root+7, t, stepDur*0.95, 'bass', 0.052*lv);
+      else {
+        for (var i=0;i<3;i++) noteAt(root+12+tones[i], t, stepDur*0.7, 'marimba', 0.013*lv);
+        noteAt(88, t, stepDur*0.5, 'wood', 0.016*lv);
+      }
+      if (step % 4 === 0) kickAt(t, 0.07*lv);
+      if (beat === 2 || beat === 6) snareAt(t, 0.018*lv);
+      if (step % 2 === 1) hatAt(t, 0.006*lv);
+    } else if (track.style === 'castle') {
+      if (mel) noteAt(mel, t, stepDur*2.6, 'flute', 0.04*lv, true);
+      if (beat === 0) { noteAt(root, t, stepDur*2.2, 'bass', 0.05*lv, true); kickAt(t, 0.035*lv); }
+      if (beat === 2 || beat === 4)
+        for (var j=0;j<3;j++) noteAt(root+12+tones[j], t+j*0.02, stepDur*1.6, 'harp', 0.017*lv);
+      noteAt(root+24+tones[step%4], t, stepDur*1.4, 'harp', 0.01*lv);
+    } else { // night
+      if (mel) {
+        noteAt(mel, t, stepDur*2.2, 'bell', 0.04*lv, true);
+        noteAt(mel-12, t, stepDur*2.0, 'strings', 0.015*lv, true);
+      }
+      if (beat === 0) {
+        noteAt(root, t, stepDur*4, 'bass', 0.055*lv, true); kickAt(t, 0.075*lv);
+        for (var k=0;k<3;k++) noteAt(root+12+tones[k], t, stepDur*8, 'strings', 0.013*lv, true);
+      }
+      if (beat === 4) { noteAt(root+7, t, stepDur*4, 'bass', 0.047*lv, true); kickAt(t, 0.058*lv); }
+      if (step % 2 === 0) noteAt(root+24+tones[(step/2)%4], t, stepDur*0.9, 'harp', 0.011*lv);
+      if (beat === 2 || beat === 6) snareAt(t, 0.013*lv);
+    }
   }
   function scheduleMusic(){
     if (!music.playing || !audioCtx || !music.track) return;
@@ -595,14 +632,14 @@
     if (music.timer) { clearInterval(music.timer); music.timer = null; }
   }
   function startMusicWeb(key){
-    if (!soundOn) return;
+    if (!MUSIC[key] || !soundOn) return;
     ensureAudio();
     if (!audioCtx) return;
     function begin(){
       if (!soundOn) return;
       if (music.playing && music.key === key) return;
       stopMusicWeb();
-      music.track = MUSIC[key] || MUSIC[1];
+      music.track = MUSIC[key];
       music.key = key; music.step = 0;
       music.nextTime = audioCtx.currentTime + 0.06;
       music.playing = true;
@@ -620,9 +657,10 @@
   // tune fits the current screen. Never creates a context on its own —
   // that must happen inside a tap (ensureAudio's callers guarantee it).
   function resumeMusicForState(){
-    if (!soundOn) return;
-    if (state === 'playing') startMusic(levelNum);
-    else if (state === 'ready') startMusic('menu');
+    // Home/menu (and pause/complete/over) have no BGM: only a level
+    // being played gets its tune.
+    if (soundOn && state === 'playing') startMusic(levelNum);
+    else stopMusic();
   }
 
   // ---------- HTMLAudio playback (the audible path on iPhone) ----------
@@ -642,7 +680,16 @@
     if (type === 'pulse') return f < 0.25 ? 0.9 : -0.3;
     if (type === 'sawtooth') return 2*f - 1;
     if (type === 'triangle') return Math.asin(Math.sin(phase*6.2831853))*0.63662;
-    return Math.sin(phase*6.2831853);
+    var p = phase*6.2831853;
+    if (type === 'marimba') return (Math.sin(p)+0.6*Math.sin(4*p)+0.25*Math.sin(2*p))/1.85;
+    if (type === 'bell') return (Math.sin(p)+0.5*Math.sin(2.76*p)+0.25*Math.sin(5.4*p))/1.75;
+    if (type === 'harp') return (Math.sin(p)+0.45*Math.sin(2*p)+0.2*Math.sin(3*p))/1.65;
+    if (type === 'flute') return (Math.sin(p)+0.18*Math.sin(2*p))/1.18;
+    if (type === 'strings') return (Math.sin(p)+0.5*Math.sin(2*p)+0.22*Math.sin(3*p))/1.72;
+    if (type === 'brass') return (Math.sin(p)+0.55*Math.sin(2*p)+0.32*Math.sin(3*p)+0.16*Math.sin(4*p))/2.03;
+    if (type === 'bass') return (Math.sin(p)+0.35*Math.sin(2*p)+0.12*Math.sin(3*p))/1.47;
+    if (type === 'wood') return (Math.sin(p)+0.3*Math.sin(2*p))/1.3;
+    return Math.sin(p);
   }
   function addTone(buf,startSec,dur,freq,freqEnd,type,vol,wrap,decay){
     var total = Math.floor(dur*AUDIO_SR), phase = 0;
@@ -700,36 +747,63 @@
     }
   }
   function renderTrackUrl(key){
-    var track = MUSIC[key] || MUSIC[1];
+    var track = MUSIC[key];
     var stepDur = 60/track.tempo/2;
     var buf = new Float32Array(Math.round(stepDur*track.melody.length*AUDIO_SR));
     function hz(midi){ return 440*Math.pow(2,(midi-69)/12); }
     for (var step=0;step<track.melody.length;step++){
       var t = step*stepDur;
-      var bar = ((step/8)|0) % track.roots.length;
+      var spb = track.stepsPerBar;
+      var bar = ((step/spb)|0) % track.roots.length;
       var root = track.roots[bar];
       var tones = chordTones(track,bar);
-      var mel = track.melody[step];
-      // Soft music-box lead with a faint echo two eighths later.
-      if (mel) {
-        addTone(buf,t,stepDur*2.2,hz(mel),0,track.wave,0.34*track.level,true,1.1);
-        addTone(buf,t+stepDur*2,stepDur*1.6,hz(mel),0,'sine',0.08*track.level,true,1.8);
+      var beat = step % spb, mel = track.melody[step], lv = track.level;
+      if (track.style === 'grass') {
+        if (mel) {
+          addTone(buf,t,stepDur*1.9,hz(mel),0,'marimba',0.30*lv,true,2.2);
+          addTone(buf,t,stepDur*1.2,hz(mel-12),0,'brass',0.07*lv,true,1.4);
+        }
+        if (step % 2 === 0) addTone(buf,t,stepDur*0.95,hz(step%4===0?root:root+7),0,'bass',0.26*lv,true,1.8);
+        else {
+          for (var i=0;i<3;i++) addTone(buf,t,stepDur*0.7,hz(root+12+tones[i]),0,'marimba',0.06*lv,true,2.4);
+          addTone(buf,t,stepDur*0.5,hz(88),0,'wood',0.07*lv,true,4.0);
+        }
+        if (step % 4 === 0) addTone(buf,t,0.14,140,58,'sine',0.28*lv,true,2.6);
+        if (beat === 2 || beat === 6) addNoise(buf,t,0.09,0.10*lv,true);
+        if (step % 2 === 1) addNoise(buf,t,0.04,0.028*lv,true);
+      } else if (track.style === 'castle') {
+        if (mel) addTone(buf,t,stepDur*2.6,hz(mel),0,'flute',0.24*lv,true,0.7);
+        if (beat === 0) {
+          addTone(buf,t,stepDur*2.2,hz(root),0,'bass',0.24*lv,true,1.0);
+          addTone(buf,t,0.13,112,55,'sine',0.15*lv,true,2.6);
+        }
+        if (beat === 2 || beat === 4)
+          for (var j=0;j<3;j++) addTone(buf,t+j*0.02,stepDur*1.6,hz(root+12+tones[j]),0,'harp',0.085*lv,true,1.8);
+        addTone(buf,t,stepDur*1.4,hz(root+24+tones[step%4]),0,'harp',0.045*lv,true,2.0);
+      } else { // night
+        if (mel) {
+          addTone(buf,t,stepDur*2.2,hz(mel),0,'bell',0.22*lv,true,1.4);
+          addTone(buf,t,stepDur*2.0,hz(mel-12),0,'strings',0.09*lv,true,0.6);
+        }
+        if (beat === 0) {
+          addTone(buf,t,stepDur*4,hz(root),0,'bass',0.27*lv,true,1.0);
+          addTone(buf,t,0.16,106,52,'sine',0.34*lv,true,2.4);
+          for (var k=0;k<3;k++) addTone(buf,t,stepDur*8,hz(root+12+tones[k]),0,'strings',0.07*lv,true,0.35);
+        }
+        if (beat === 4) {
+          addTone(buf,t,stepDur*4,hz(root+7),0,'bass',0.23*lv,true,1.0);
+          addTone(buf,t,0.15,106,52,'sine',0.26*lv,true,2.4);
+        }
+        if (step % 2 === 0) addTone(buf,t,stepDur*0.9,hz(root+24+tones[(step/2)%4]),0,'harp',0.05*lv,true,2.2);
+        if (beat === 2 || beat === 6) addNoise(buf,t,0.10,0.07*lv,true);
       }
-      // Round bass on beats 1 & 3 only (root, then fifth).
-      if (step % 8 === 0) addTone(buf,t,stepDur*3.4,hz(root),0,'sine',0.34*track.level,true,1.0);
-      if (step % 8 === 4) addTone(buf,t,stepDur*3.4,hz(root+7),0,'sine',0.27*track.level,true,1.0);
-      // Quiet chord sparkles on the offbeats.
-      if (step % 2 === 1)
-        addTone(buf,t,stepDur*1.1,hz(root+24+tones[((step-1)/2)%4]),0,'sine',0.09*track.level,true,2.2);
-      // A soft heartbeat kick on beats 1 & 3; no snare or hats.
-      if (step % 4 === 0) addTone(buf,t,0.13,130,62,'sine',0.22*track.level,true,2.6);
     }
     // One gentle lowpass pass (run twice so the loop seam settles) to tame
     // aliasing at this sample rate and keep the tune mellow.
     var prev = 0;
     for (var pass=0; pass<2; pass++)
-      for (var i=0;i<buf.length;i++){ prev += 0.55*(buf[i]-prev); buf[i] = prev; }
-    return wavUrlFromSamples(buf,0.62);
+      for (var i=0;i<buf.length;i++){ prev += 0.62*(buf[i]-prev); buf[i] = prev; }
+    return wavUrlFromSamples(buf,0.68);
   }
   // [freq, dur, type, vol, delay, slideTo] — same effects as sfxWeb, louder.
   var SFX_DEFS = {
@@ -849,6 +923,7 @@
     return htmlMusicEl;
   }
   function startMusic(key){
+    if (!MUSIC[key]) { stopMusic(); return; }
     if (!soundOn) return;
     ensureAudio();
     htmlMusicWanted = key;
@@ -881,7 +956,7 @@
   function buildLevel(n){
     var L = { solids:[], movers:[], enemies:[], coins:[], bigStars:[], spikes:[],
               springs:[], gifts:[], items:[], checkpoints:[], signs:[],
-              width:3500, theme:n, par:90, goalX:0, key:null, boss:null, name:'' };
+              width:3500, theme:((n-1)%3)+1, par:90, goalX:0, key:null, boss:null, name:'' };
     function ground(x,w){ L.solids.push({x:x,y:GROUND_Y,w:w,h:140,type:'ground'}); }
     function plat(x,y,w){ L.solids.push({x:x,y:y,w:w,h:22,type:'plat',oneWay:true}); }
     function block(x,y){ L.solids.push({x:x,y:y,w:48,h:48,type:'block'}); }
@@ -907,67 +982,154 @@
       plat(420,356,150); coinLine(445,318,3);
       plat(610,272,140); star(680,222);
       coinArc(705,420,5);
-      cloud(600,505,660,55);
-      plat(900,352,150); coinLine(925,314,3);
+      cloud(600,505,660,68);
+      plat(900,352,150); coinLine(925,314,3); spike(990,72);
       gift(1080,332,'coin');
       plat(1160,268,150); coinLine(1185,230,3);
-      cloud(1280,1180,1400,65);
+      cloud(1280,1180,1400,80);
       spring(1485); plat(1520,214,150); star(1595,164); coinLine(1545,176,3);
       checkpoint(1680);
       gift(1820,332,'heart'); plat(1960,348,150); coinLine(1985,310,3);
-      cloud(2060,1960,2160,70);
+      cloud(2060,1960,2160,86);
       coinArc(2205,420,5);
-      plat(2380,350,150); gift(2560,332,'shoes');
+      plat(2380,350,150); spike(2430,80); gift(2560,332,'shoes');
       plat(2620,272,150); star(2695,222);
-      cloud(2760,2660,2820,75);
+      cloud(2760,2660,2820,92);
       coinArc(2855,420,5);
       gift(3060,332,'coin'); plat(3180,352,130); coinLine(3200,314,3);
-      cloud(3220,3120,3280,70);
+      cloud(3220,3120,3280,86);
     } else if (n === 2) {
       L.name='2 · 云朵城堡'; L.width=4350; L.par=110; L.goalX=4140;
       ground(-60,660); ground(980,520); ground(1900,560); ground(3000,500); ground(3850,560);
       plat(300,352,140); gift(380,332,'coin'); coinLine(320,314,3);
-      cloud(470,380,560,80);
-      mover(700,356,124,'x',115,0.9,0); coinLine(690,300,3,60);
+      cloud(470,380,560,96);
+      mover(700,356,124,'x',115,1.05,0); coinLine(690,300,3,60);
       plat(1020,348,140); spike(1210,96); coinArc(1180,400,5);
       gift(1360,332,'shield');
-      bat(1300,240,130,85);
-      mover(1650,338,124,'x',125,1.0,1.5); coinLine(1640,282,3,60);
-      mover(1790,300,110,'y',95,1.1,0); plat(1880,196,150); star(1955,146);
+      bat(1300,240,130,102);
+      mover(1650,338,124,'x',125,1.15,1.5); coinLine(1640,282,3,60);
+      mover(1790,300,110,'y',95,1.25,0); plat(1880,196,150); star(1955,146);
       checkpoint(2060);
-      cloud(2200,2080,2300,90); spike(2360,96); coinArc(2330,400,5);
-      plat(2500,344,120); gift(2650,332,'shoes'); bat(2620,230,150,95);
-      mover(2760,350,124,'x',110,1.15,0.6); coinLine(2750,294,3,60);
-      cloud(3150,3040,3260,95); spike(3300,96);
+      cloud(2200,2080,2300,108); spike(2140,72); spike(2360,96); coinArc(2330,400,5);
+      plat(2500,344,120); gift(2650,332,'shoes'); bat(2620,230,150,114);
+      mover(2760,350,124,'x',110,1.3,0.6); coinLine(2750,294,3,60);
+      cloud(3150,3040,3260,114); spike(3300,96); bat(3450,220,120,110);
       plat(3400,340,140); gift(3570,332,'heart');
-      mover(3600,330,124,'y',105,1.2,0.4); plat(3720,200,150); star(3795,150); coinLine(3745,162,3);
+      mover(3600,330,124,'y',105,1.35,0.4); plat(3720,200,150); star(3795,150); coinLine(3745,162,3);
       checkpoint(3920);
-      cloud(4020,3930,4100,100); bat(4050,250,110,100);
+      cloud(4020,3930,4100,118); bat(4050,250,110,118);
       plat(3960,330,120); star(4020,282);
       coinLine(3880,420,4);
-    } else {
+    } else if (n === 3) {
       L.name='3 · 星月夜王国'; L.width=5050; L.par=140; L.goalX=4870;
       ground(-60,710); ground(800,550); ground(1550,500); ground(2400,600); ground(3350,550); ground(4300,810);
       plat(280,350,140); gift(360,332,'shield'); coinLine(300,312,3);
-      cloud(520,420,610,105);
+      cloud(520,420,610,122);
       coinArc(655,420,5); spring(760);
-      plat(830,300,140); coinLine(855,262,3); bat(1050,235,140,110);
+      plat(830,300,140); coinLine(855,262,3); bat(1050,235,140,128);
       spike(1140,96); gift(1280,332,'coin');
-      mover(1420,344,124,'x',105,1.25,0); coinLine(1410,288,3,60);
-      cloud(1700,1580,1820,115); spike(1860,96);
+      mover(1420,344,124,'x',105,1.4,0); coinLine(1410,288,3,60);
+      cloud(1700,1580,1820,134); spike(1860,96);
       plat(1960,352,140); plat(2110,272,140); plat(2260,196,150);
       L.key = { x:2335, y:150, r:20, taken:false };
       star(2180,222);
       checkpoint(2480);
-      gift(2600,332,'shoes'); cloud(2780,2660,2900,120); bat(2850,240,150,120);
+      spike(2550,80); gift(2600,332,'shoes'); cloud(2780,2660,2900,140); bat(2850,240,150,140);
       spring(2960); plat(3010,226,150); star(3085,176); coinLine(3035,188,3);
-      mover(3180,340,124,'x',110,1.35,1.2);
-      spike(3420,110); cloud(3620,3500,3740,125);
+      mover(3180,340,124,'x',110,1.5,1.2);
+      spike(3420,110); cloud(3620,3500,3740,146); bat(3800,225,130,138);
       plat(3760,336,140); gift(3920,332,'heart');
-      mover(3980,326,124,'y',110,1.4,0); plat(4100,196,150); star(4175,146);
+      mover(3980,326,124,'y',110,1.55,0); plat(4100,196,150); star(4175,146);
       checkpoint(4380);
       coinLine(4420,420,4);
-      L.boss = { kind:'boss', x:4620, y:GROUND_Y-196, w:138, h:96, minX:4440, maxX:4720, vx:78, dir:1, alive:true, hp:3, invuln:0, boltTimer:2.4, bolt:null, squash:0, ph:0 };
+      L.boss = { kind:'boss', x:4620, y:GROUND_Y-196, w:138, h:96, minX:4440, maxX:4720, vx:92, dir:1, alive:true, hp:3, invuln:0, boltTimer:2.0, boltGap:2.0, bolt:null, squash:0, ph:0 };
+    } else if (n === 4) {
+      // 糖果峡谷: longer, wider gaps (160-180), spike hops, faster clouds.
+      L.name='4 · 糖果峡谷'; L.width=5260; L.par=150; L.goalX=5000;
+      ground(-60,700); ground(800,560); ground(1540,560); ground(2280,560);
+      ground(3020,560); ground(3760,560); ground(4500,760);
+      sign(150,'峡谷的风有点大'); sign(2300,'尖刺要连跳过去！');
+      gift(240,332,'shield'); gift(288,332,'coin');
+      plat(420,352,130); coinLine(445,314,3);
+      cloud(520,430,610,112);
+      coinArc(645,420,5);
+      spike(880,96); coinArc(850,400,5);
+      plat(980,348,130); coinLine(1005,310,3);
+      bat(1120,235,140,118); gift(1240,332,'coin');
+      mover(1420,344,104,'x',95,1.45,0); coinLine(1400,288,3,60);
+      cloud(1700,1580,1820,122); spike(1880,110); coinArc(1850,400,5);
+      plat(1960,344,120); checkpoint(2000);
+      coinArc(2105,420,5);
+      bat(2380,230,150,126); spike(2520,110); coinArc(2490,400,5);
+      plat(2620,340,120); star(2680,290); gift(2740,332,'heart');
+      mover(2900,338,104,'x',100,1.55,1.0); coinLine(2880,282,3,60);
+      cloud(3180,3060,3300,130); spike(3380,110); coinArc(3350,400,5);
+      spring(3520); plat(3560,220,130); star(3625,170); coinLine(3585,182,3);
+      checkpoint(3840);
+      bat(3980,225,150,134); spike(4100,110); coinArc(4070,400,5);
+      plat(4200,336,120); coinLine(4225,298,3);
+      mover(4380,334,104,'x',100,1.65,0.5); coinLine(4360,278,3,60);
+      cloud(4620,4520,4740,138); spike(4800,96); coinArc(4770,400,5);
+      plat(4880,340,120); star(4940,290);
+    } else if (n === 5) {
+      // 云端要塞: narrow fast movers over long drops, dense bats.
+      L.name='5 · 云端要塞'; L.width=5680; L.par=170; L.goalX=5380;
+      ground(-60,620); ground(1020,480); ground(1980,480);
+      ground(2940,480); ground(3900,480); ground(4860,820);
+      sign(150,'平台变窄了，小心脚下');
+      plat(300,348,130); gift(380,332,'shield'); coinLine(320,310,3);
+      cloud(450,360,530,132); bat(520,230,110,132);
+      mover(700,350,110,'x',130,1.5,0); coinLine(690,294,3,60);
+      spike(1100,100); coinArc(1070,400,5);
+      plat(1220,340,120); coinLine(1245,302,3);
+      bat(1340,225,140,140); gift(1420,332,'coin');
+      mover(1620,336,104,'x',135,1.6,1.2); coinLine(1600,280,3,60);
+      mover(1820,272,96,'y',85,1.55,0); star(1868,150);
+      checkpoint(2060);
+      cloud(2200,2080,2320,142); spike(2340,100); coinArc(2310,400,5);
+      mover(2580,340,104,'x',135,1.7,0.4); coinLine(2560,284,3,60);
+      plat(3020,300,120); gift(3120,332,'heart');
+      bat(3220,220,150,148); spike(3300,100); coinArc(3270,400,5);
+      mover(3540,332,100,'x',140,1.8,2.0); coinLine(3520,276,3,60);
+      checkpoint(3980);
+      cloud(4120,4000,4240,148); spike(4260,100); coinArc(4230,400,5);
+      plat(4320,330,110); star(4375,280);
+      mover(4500,330,100,'y',100,1.7,0.3); plat(4640,210,130); star(4705,160); coinLine(4665,172,3);
+      bat(5000,230,150,155); cloud(5160,5040,5260,150);
+      plat(5200,336,110); coinLine(5220,298,3);
+    } else {
+      // 星月决战: key + locked door again, faster everything, boss hp5.
+      L.name='6 · 星月决战'; L.width=5880; L.par=190; L.goalX=5560;
+      ground(-60,660); ground(780,520); ground(1480,520); ground(2180,520);
+      ground(2880,520); ground(3580,520); ground(4280,520); ground(4980,900);
+      sign(150,'最终决战，找钥匙开门！');
+      gift(300,332,'shield'); plat(380,346,120); coinLine(405,308,3);
+      cloud(480,380,570,140);
+      coinArc(605,420,5);
+      spike(880,110); coinArc(850,400,5);
+      plat(980,300,120); star(1040,250);
+      bat(1120,225,130,148); gift(1160,332,'coin');
+      mover(1360,340,100,'x',95,1.75,0); coinLine(1340,284,3,60);
+      cloud(1620,1500,1740,150); spike(1820,110); coinArc(1790,400,5);
+      plat(1900,338,110); coinLine(1920,300,3);
+      mover(2060,336,100,'x',90,1.85,1.0); coinLine(2040,280,3,60);
+      checkpoint(2260);
+      bat(2400,220,160,155); spike(2520,110); coinArc(2490,400,5);
+      plat(2600,300,110); gift(2640,332,'shoes');
+      coinArc(2705,420,5);
+      cloud(3020,2900,3140,158); spike(3220,110); coinArc(3190,400,5);
+      plat(3300,330,110); plat(3440,252,110); plat(3580,176,130);
+      star(3495,202);
+      L.key = { x:3645, y:130, r:20, taken:false };
+      plat(3760,336,110); gift(3880,332,'heart');
+      bat(3800,220,160,162); spike(3920,110); coinArc(3890,400,5);
+      mover(4160,334,96,'x',90,1.9,0.6); coinLine(4140,278,3,60);
+      cloud(4420,4300,4540,164); spike(4620,110); coinArc(4590,400,5);
+      bat(4700,215,140,168); plat(4740,330,100); star(4790,280);
+      mover(4860,332,96,'x',90,2.0,1.4); coinLine(4840,276,3,60);
+      checkpoint(5060);
+      coinLine(5100,420,4);
+      L.boss = { kind:'boss', x:5320, y:GROUND_Y-196, w:138, h:96, minX:5120, maxX:5420, vx:108, dir:1, alive:true, hp:5, invuln:0, boltTimer:1.6, boltGap:1.55, bolt:null, squash:0, ph:0 };
     }
     L.totalCoins = L.coins.length;
     return L;
@@ -1070,7 +1232,10 @@
     var meta = [
       { icon:'🍭', name:'1 · 糖果草原', desc:'踩小云怪 · 顶礼物砖<br>弹簧蘑菇垫' },
       { icon:'☁️', name:'2 · 云朵城堡', desc:'移动平台 · 荆棘尖刺<br>飞行小蝙蝠' },
-      { icon:'🌙', name:'3 · 星月夜王国', desc:'找钥匙开门 · 大乌云 Boss<br>小心落雷！' }
+      { icon:'🌙', name:'3 · 星月夜王国', desc:'找钥匙开门 · 大乌云 Boss<br>小心落雷！' },
+      { icon:'🍬', name:'4 · 糖果峡谷', desc:'尖刺连跳 · 快速小云怪<br>难度 ★★' },
+      { icon:'🏰', name:'5 · 云端要塞', desc:'窄平台 · 高速移动台<br>难度 ★★★' },
+      { icon:'👑', name:'6 · 星月决战', desc:'钥匙开门 · Boss 强化版<br>难度 ★★★★' }
     ];
     el.levelCards.innerHTML = '';
     meta.forEach(function(m,i){
@@ -1086,7 +1251,7 @@
       });
       el.levelCards.appendChild(btn);
     });
-    el.bestLine.textContent = store.best>0 ? '🏆 最高分 '+store.best+' 分 · 已解锁 '+store.unlocked+' / 3 关' : '第一次玩？从第 1 关开始吧 💕';
+    el.bestLine.textContent = store.best>0 ? '🏆 最高分 '+store.best+' 分 · 已解锁 '+store.unlocked+' / '+MAX_LEVEL+' 关' : '第一次玩？从第 1 关开始吧 💕';
   }
 
   function showOnly(screen){
@@ -1125,7 +1290,7 @@
   }
   function goHome(){
     state='ready'; level=null; buildLevelCards(); showOnly('startScreen'); updateHUD();
-    startMusic('menu');
+    stopMusic();
   }
 
   // ---------- effects ----------
@@ -1190,17 +1355,17 @@
     if (starsGot>=2 || timer<=level.par) rating++;
     rating = clamp(rating,1,3);
     if (rating>(store.stars[levelNum-1]||0)) store.stars[levelNum-1]=rating;
-    if (levelNum<3 && store.unlocked<levelNum+1) store.unlocked=levelNum+1;
+    if (levelNum<MAX_LEVEL && store.unlocked<levelNum+1) store.unlocked=levelNum+1;
     if (score>store.best) store.best=score;
     saveStore();
-    el.endTitle.textContent = levelNum===3 ? '👑 糖果王国得救啦！' : '🎉 '+level.name+' 过关！';
+    el.endTitle.textContent = levelNum===MAX_LEVEL ? '👑 糖果王国得救啦！' : '🎉 '+level.name+' 过关！';
     el.endStars.textContent = '⭐'.repeat(rating)+'☆'.repeat(3-rating);
     el.endScore.textContent = score;
     el.endTime.textContent = fmtTime(timer);
     el.endCoins.textContent = coinsGot+'/'+level.totalCoins;
     el.endBigStars.textContent = starsGot+'/3';
     el.endBest.textContent = store.best;
-    el.nextBtn.textContent = levelNum===3 ? '🏆 再玩一遍第 1 关' : '下一关 ▶';
+    el.nextBtn.textContent = levelNum===MAX_LEVEL ? '🏆 再玩一遍第 1 关' : '下一关 ▶';
     showOnly('endScreen');
     sfx.win();
     burst(player.x+17,player.y,50,['#ff5c8a','#ffb3cd','#ffd166','#fff']);
@@ -1210,7 +1375,7 @@
   // ---------- physics helpers ----------
   function allSolids(){
     var list = level.solids.concat(level.movers);
-    if (levelNum===3 && !hasKey) list.push({x:level.goalX+6,y:GROUND_Y-104,w:58,h:104,type:'door'});
+    if (level.key && !hasKey) list.push({x:level.goalX+6,y:GROUND_Y-104,w:58,h:104,type:'door'});
     return list;
   }
   function pressJump(){
@@ -1391,7 +1556,7 @@
     // goal door
     var door={x:level.goalX,y:GROUND_Y-118,w:78,h:118};
     if (overlap(player,door)){
-      if (levelNum===3 && !hasKey) doorHint();
+      if (level.key && !hasKey) doorHint();
       else { completeLevel(); return; }
     }
 
@@ -1467,7 +1632,7 @@
       b.boltTimer -= dt;
       if (!b.bolt && b.boltTimer<=0 && Math.abs(player.x-b.x)<560){
         b.bolt={x:clamp(player.x+17+(Math.random()*90-45),b.minX-60,level.width-60),phase:'warn',t:0.65};
-        b.boltTimer = 2.3 + Math.random()*0.9;
+        b.boltTimer = (b.boltGap||2.3) + Math.random()*0.7;
       }
       if (b.bolt){
         b.bolt.t -= dt;
@@ -1845,7 +2010,7 @@
     roundRect(x-16,baseY-152,112,30,12); ctx.fill();
     drawHeartShape(x+40,baseY-137,12,0,'#ff5c8a','#d6336c');
     // door
-    var locked = levelNum===3 && !hasKey;
+    var locked = !!(level.key && !hasKey);
     ctx.beginPath();
     ctx.moveTo(x+8,baseY); ctx.lineTo(x+8,baseY-78);
     ctx.quadraticCurveTo(x+40,baseY-122,x+72,baseY-78);
@@ -2193,8 +2358,8 @@
     if (type === 'click' || type === 'touchend' || type === 'pointerup') blessAudioElements();
     var t = e && e.target;
     var btn = (t && t.closest) ? t.closest('button') : null;
-    // Tapping a level card starts that level's tune in startLevel; don't
-    // start the menu tune for a split second first.
+    // Tapping a level card starts that level's tune in startLevel; the
+    // menu itself stays silent.
     if (!(btn && btn.classList.contains('levelCard'))) resumeMusicForState();
     if (btn && soundOn && !btn.classList.contains('padBtn') && !btn.classList.contains('levelCard') &&
         btn.id !== 'soundBtn' && btn.id !== 'soundTestBtn') {
@@ -2265,16 +2430,16 @@
     el.soundBtn.textContent='🔊';
     ensureAudio();
     blessAudioElements();
-    startMusic('menu');
+    stopMusic();
     sfx.start();
-    toast('🔊 声音已开启，没听到请调大媒体音量');
+    toast('🔊 声音已开启，进关卡后会播放该关的 BGM');
   });
   document.getElementById('resumeBtn').addEventListener('click',function(){ togglePause(); });
   document.getElementById('pauseRestartBtn').addEventListener('click',restartLevel);
   document.getElementById('pauseHomeBtn').addEventListener('click',goHome);
   document.getElementById('nextBtn').addEventListener('click',function(){
     ensureAudio();
-    if (levelNum===3){ score=0; startLevel(1); }
+    if (levelNum>=MAX_LEVEL){ score=0; startLevel(1); }
     else startLevel(levelNum+1);
   });
   document.getElementById('againBtn').addEventListener('click',function(){ score=scoreAtStart; startLevel(levelNum); });
@@ -2282,7 +2447,7 @@
   document.getElementById('retryBtn').addEventListener('click',function(){ score=scoreAtStart; startLevel(levelNum); });
   document.getElementById('overHomeBtn').addEventListener('click',goHome);
   document.getElementById('challengeBtn').addEventListener('click',function(){
-    var text='🎀 我在玩《甜心大冒险》，我本人当主角闯糖果王国三关，还要打大乌云 Boss！你也来试试，能不能三关全通关、集齐 9 颗大星星？💕';
+    var text='🎀 我在玩《甜心大冒险》，我本人当主角闯糖果王国六关，还要打大乌云 Boss！你也来试试，能不能六关全通关、集齐 18 颗大星星？💕';
     function done(){ toast('挑战文案已复制，去微信粘贴发送吧 💌'); }
     if (navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(done,function(){ fallbackCopy2(text); });
